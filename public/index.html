@@ -23,9 +23,8 @@
   button:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
   #out:not(:empty) { margin-top:2rem; border-top:1px solid var(--line); padding-top:1rem; overflow-wrap:anywhere; }
   #out p { margin:.4rem 0; white-space:pre-wrap; }
-  #out h2 { font-size:1rem; margin:1.5rem 0 .4rem; }
+  #out h2 { font-size:12px; font-weight:500; color:var(--muted); margin:1.5rem 0 .25rem; }
   #out pre { background:var(--code); padding:.9rem 1rem; border-radius:6px; overflow-x:auto; }
-  code { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-size:.9em; background:var(--code); padding:.1em .3em; border-radius:3px; }
 </style>
 </head>
 <body>
@@ -49,31 +48,23 @@ const log = $("log"), btn = $("go"), out = $("out"), status = $("status");
 
 function add(tag, text, parent = out) {
   const el = document.createElement(tag);
-  // `inline code` and **bold**, built as elements so model output is never run as HTML
-  text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).forEach(part => {
-    const kind = part.startsWith("`") ? "code" : part.startsWith("**") ? "strong" : null;
-    if (!kind) return el.append(part);
-    const child = document.createElement(kind);
-    child.textContent = kind === "code" ? part.slice(1, -1) : part.slice(2, -2);
-    el.append(child);
-  });
+  el.textContent = text;   // model output is never run as HTML
   parent.append(el);
+  return el;
 }
 
-function render(markdown) {
+function render(r) {
   out.textContent = "";
-  markdown.split(/```[^\n]*\n?/).forEach((chunk, i) => {
-    if (i % 2) {                       // inside a code fence
-      const pre = document.createElement("pre");
-      pre.textContent = chunk.trimEnd();
-      return out.append(pre);
-    }
-    chunk.split("\n").forEach(line => {
-      if (!line.trim()) return;
-      const heading = line.match(/^#{1,6}\s+(.*)/);
-      heading ? add("h2", heading[1]) : add("p", line);
-    });
-  });
+  add("h2", "Root cause"); add("p", r.cause);
+  add("h2", "Where to look"); add("p", r.where);
+  add("h2", "Fix"); add("p", r.explain);
+  if (!r.fix) return;
+  add("pre", r.fix);
+  const copy = add("button", "Copy fix");
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(r.fix); copy.textContent = "Copied"; }
+    catch { copy.textContent = "Copy failed, select the text instead"; }
+  };
 }
 
 async function analyse() {
@@ -91,8 +82,8 @@ async function analyse() {
       body: JSON.stringify({ log: log.value })
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.analysis) throw new Error(data.error || `Request failed (${res.status})`);
-    render(data.analysis);
+    if (!res.ok || !data.result) throw new Error(data.error || `Request failed (${res.status})`);
+    render(data.result);
     status.textContent = `${data.lines} ${data.lines === 1 ? "line" : "lines"} read`;
   } catch (err) {
     status.textContent = "";
