@@ -1,0 +1,34 @@
+<textarea id="log" rows="10" cols="60" placeholder="Paste logs here..."></textarea>
+<br />
+<button id="go">Analyze</button>
+<pre id="out"></pre>
+
+<script>
+document.getElementById("go").onclick = async () => {
+  const out = document.getElementById("out");
+  const btn = document.getElementById("go");
+
+  btn.disabled = true;
+  out.textContent = "Analyzing...";
+
+  try {
+    const res = await fetch("/api/analyse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ log: document.getElementById("log").value })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      out.textContent = `Error (${res.status}): ${data.error || "Request failed"}`;
+      return;
+    }
+
+    out.textContent = `Lines: ${data.lines}\n\n${data.analysis}`;
+  } catch (err) {
+    out.textContent = `Network error: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+};
+</script>
