@@ -2,6 +2,3 @@
 name = "log-analyzer"
 version = "0.1.0"
 dependencies = ["groq"]
-
-[tool.vercel]
-entrypoint = "api.analyse:handler"
