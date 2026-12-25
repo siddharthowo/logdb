@@ -1,34 +1,109 @@
-<textarea id="log" rows="10" cols="60" placeholder="Paste logs here..."></textarea>
-<br />
-<button id="go">Analyze</button>
-<pre id="out"></pre>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>logdb</title>
+<style>
+  :root { --bg:#fbfbfa; --text:#1c1c1a; --muted:#76756f; --line:#e3e2dd; --code:#f2f1ed; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --text:#e8e7e2; --muted:#94938c; --line:#2e2e2b; --code:#1e1e1c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.65 system-ui, -apple-system, sans-serif; }
+  main { max-width:44rem; margin:0 auto; padding:4rem 1.25rem; }
+  h1 { font-size:1rem; font-weight:600; margin:0; }
+  header p { color:var(--muted); margin:0 0 1.75rem; }
+  textarea, pre { font:13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+  textarea { width:100%; min-height:14rem; resize:vertical; padding:1rem; color:var(--text); background:transparent; border:1px solid var(--line); border-radius:6px; }
+  textarea:focus { outline:none; border-color:var(--text); }
+  .bar { display:flex; justify-content:space-between; align-items:center; margin-top:.75rem; color:var(--muted); font-size:13px; }
+  button { font:inherit; font-size:14px; padding:.45rem 1.1rem; border-radius:6px; border:1px solid var(--text); background:var(--text); color:var(--bg); cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; }
+  button:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
+  #out:not(:empty) { margin-top:2rem; border-top:1px solid var(--line); padding-top:1rem; overflow-wrap:anywhere; }
+  #out p { margin:.4rem 0; white-space:pre-wrap; }
+  #out h2 { font-size:1rem; margin:1.5rem 0 .4rem; }
+  #out pre { background:var(--code); padding:.9rem 1rem; border-radius:6px; overflow-x:auto; }
+  code { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-size:.9em; background:var(--code); padding:.1em .3em; border-radius:3px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>logdb</h1>
+    <p>Paste a log or stack trace to find out what broke.</p>
+  </header>
+
+  <textarea id="log" spellcheck="false" aria-label="Log" placeholder="Traceback (most recent call last): …"></textarea>
+  <div class="bar">
+    <span id="status" role="status">⌘/Ctrl + Enter</span>
+    <button id="go">Analyze</button>
+  </div>
+  <section id="out"></section>
+</main>
 
 <script>
-document.getElementById("go").onclick = async () => {
-  const out = document.getElementById("out");
-  const btn = document.getElementById("go");
+const $ = id => document.getElementById(id);
+const log = $("log"), btn = $("go"), out = $("out"), status = $("status");
+
+function add(tag, text, parent = out) {
+  const el = document.createElement(tag);
+  // `inline code` and **bold**, built as elements so model output is never run as HTML
+  text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).forEach(part => {
+    const kind = part.startsWith("`") ? "code" : part.startsWith("**") ? "strong" : null;
+    if (!kind) return el.append(part);
+    const child = document.createElement(kind);
+    child.textContent = kind === "code" ? part.slice(1, -1) : part.slice(2, -2);
+    el.append(child);
+  });
+  parent.append(el);
+}
+
+function render(markdown) {
+  out.textContent = "";
+  markdown.split(/```[^\n]*\n?/).forEach((chunk, i) => {
+    if (i % 2) {                       // inside a code fence
+      const pre = document.createElement("pre");
+      pre.textContent = chunk.trimEnd();
+      return out.append(pre);
+    }
+    chunk.split("\n").forEach(line => {
+      if (!line.trim()) return;
+      const heading = line.match(/^#{1,6}\s+(.*)/);
+      heading ? add("h2", heading[1]) : add("p", line);
+    });
+  });
+}
+
+async function analyse() {
+  if (btn.disabled) return;
+  if (!log.value.trim()) { status.textContent = "Paste a log first"; return log.focus(); }
 
   btn.disabled = true;
-  out.textContent = "Analyzing...";
+  out.textContent = "";
+  status.textContent = "Analyzing…";
 
   try {
     const res = await fetch("/api/analyse", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ log: document.getElementById("log").value })
+      body: JSON.stringify({ log: log.value })
     });
-
-    const data = await res.json();
-    if (!res.ok) {
-      out.textContent = `Error (${res.status}): ${data.error || "Request failed"}`;
-      return;
-    }
-
-    out.textContent = `Lines: ${data.lines}\n\n${data.analysis}`;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.analysis) throw new Error(data.error || `Request failed (${res.status})`);
+    render(data.analysis);
+    status.textContent = `${data.lines} ${data.lines === 1 ? "line" : "lines"} read`;
   } catch (err) {
-    out.textContent = `Network error: ${err.message}`;
+    status.textContent = "";
+    add("p", err.message);
   } finally {
     btn.disabled = false;
   }
-};
+}
+
+btn.onclick = analyse;
+log.onkeydown = e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) analyse(); };
 </script>
+</body>
+</html>
